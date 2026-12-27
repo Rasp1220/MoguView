@@ -5,7 +5,15 @@ let adminClient: SupabaseClient | null | undefined;
 
 const noStoreFetch: typeof fetch = (input, init) => fetch(input, { ...init, cache: "no-store" });
 
-/** サイト表示用（anonキー・読み取りのみ）。未設定なら null。 */
+// 動画の追加は1日1回なので、検索結果は1時間使い回す（200 以外の応答はキャッシュされない）。
+// unstable_cache は保存の完了を待たずに応答を返すため、サーバーレスでは保存が失われることがある。
+// fetch のキャッシュは保存を待つので、こちらを使う。
+// 注意: `dynamic = "force-dynamic"` を指定したルートではキャッシュされない。
+const CACHE_SECONDS = 3600;
+const cachedFetch: typeof fetch = (input, init) =>
+  fetch(input, { ...init, next: { revalidate: CACHE_SECONDS } });
+
+/** サイト表示用（anonキー・読み取りのみ・結果は1時間キャッシュ）。未設定なら null。 */
 export function getReadClient(): SupabaseClient | null {
   if (readClient !== undefined) return readClient;
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -14,7 +22,7 @@ export function getReadClient(): SupabaseClient | null {
     url && key
       ? createClient(url, key, {
           auth: { persistSession: false, autoRefreshToken: false },
-          global: { fetch: noStoreFetch },
+          global: { fetch: cachedFetch },
         })
       : null;
   return readClient;

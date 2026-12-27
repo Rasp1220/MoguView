@@ -11,7 +11,7 @@ import { currentMonthJst, getSeason } from "@/lib/seasons";
 import { SLIDER_CATEGORIES } from "@/lib/tags";
 
 export default function HomePage() {
-  // ビルド時に静的生成せず毎リクエスト描画する。DBの結果は lib/videos.ts 側でキャッシュする
+  // ビルド時に静的生成せず毎リクエスト描画する。DBの結果は lib/supabase.ts 側でキャッシュする
   // （force-dynamic だとそのキャッシュが読まれなくなる）
   noStore();
   const month = currentMonthJst();
