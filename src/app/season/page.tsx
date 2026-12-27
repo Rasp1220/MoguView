@@ -2,7 +2,6 @@ import Link from "next/link";
 import SeasonFeature from "@/components/SeasonFeature";
 import { SEASONS, currentMonthJst, getSeason } from "@/lib/seasons";
 
-export const dynamic = "force-dynamic";
 export const metadata = { title: "季節の料理特集 | モグビュー" };
 
 export default function SeasonPage({ searchParams }: { searchParams: { m?: string } }) {

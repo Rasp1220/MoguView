@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { unstable_noStore as noStore } from "next/cache";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import SearchBar from "@/components/SearchBar";
@@ -9,11 +10,10 @@ import VideoSlider from "@/components/VideoSlider";
 import { currentMonthJst, getSeason } from "@/lib/seasons";
 import { SLIDER_CATEGORIES } from "@/lib/tags";
 
-// DB取得は no-store なので、毎リクエスト描画にそろえる（revalidate と混在させると
-// 本番の再生成時に「静的→動的に変わった」エラーになることがある）
-export const dynamic = "force-dynamic";
-
 export default function HomePage() {
+  // ビルド時に静的生成せず毎リクエスト描画する。DBの結果は lib/videos.ts 側でキャッシュする
+  // （force-dynamic だとそのキャッシュが読まれなくなる）
+  noStore();
   const month = currentMonthJst();
   const season = getSeason(month);
   return (

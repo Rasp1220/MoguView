@@ -27,7 +27,10 @@ create index if not exists videos_title_trgm_idx on public.videos using gin (tit
 create index if not exists videos_channel_trgm_idx on public.videos using gin (channel_title gin_trgm_ops);
 create index if not exists videos_tags_idx on public.videos using gin (tags);
 create index if not exists videos_view_count_idx on public.videos (view_count desc);
-create index if not exists videos_published_at_idx on public.videos (published_at desc);
+-- 新着順の ORDER BY（nulls last）に合わせる。旧インデックスは使われないので削除する
+drop index if exists public.videos_published_at_idx;
+create index if not exists videos_published_at_nulls_last_idx
+  on public.videos (published_at desc nulls last);
 
 -- ───────── 取り込みキュー（日をまたいで再開するための進捗） ─────────
 -- 1行 = 「検索語 × 並び順」。next_page_token を保存して続きから取得する。
@@ -63,26 +66,38 @@ $$;
 --  * search_tag … tags にそのタグを持つ（完全一致）
 --  * search_query … 空白区切りの各語について、タイトル/チャンネル名の部分一致
 --    またはタグ完全一致（"中華"などのタグ検索）のいずれかを満たす（AND）
-create or replace function public.videos_match(v public.videos, search_query text, search_tag text)
-returns boolean
-language sql
-stable
+--
+-- 条件は関数で包まず、WHERE句の文字列として組み立てて実行する。
+-- 関数（以前の videos_match）で包むとインデックスが使えず全件走査になり、
+-- 件数が増えると statement timeout になるため。値は %L で必ずクォートする。
+create or replace function public.videos_where(search_query text, search_tag text)
+returns text
+language plpgsql
+immutable
 as $$
-  select
-    (coalesce(search_tag, '') = '' or v.tags @> array[search_tag])
-    and not exists (
-      select 1
-      from unnest(regexp_split_to_array(trim(coalesce(search_query, '')), '[[:space:]　]+')) as t(term)
-      where term <> ''
-        and not (
-          v.title ilike '%' || public.escape_like(term) || '%'
-          or v.channel_title ilike '%' || public.escape_like(term) || '%'
-          or v.tags @> array[term]
-        )
-    );
+declare
+  cond text := 'true';
+  term text;
+  pattern text;
+begin
+  if coalesce(search_tag, '') <> '' then
+    cond := cond || format(' and v.tags @> array[%L]::text[]', search_tag);
+  end if;
+  foreach term in array regexp_split_to_array(trim(coalesce(search_query, '')), '[[:space:]　]+') loop
+    if term <> '' then
+      pattern := '%' || public.escape_like(term) || '%';
+      cond := cond || format(
+        ' and (v.title ilike %L or v.channel_title ilike %L or v.tags @> array[%L]::text[])',
+        pattern, pattern, term
+      );
+    end if;
+  end loop;
+  return cond;
+end;
 $$;
 
 -- sort_by: 'view_count'（人気順）/ 'published_at'（新着順）
+-- 並び順はインデックス（videos_view_count_idx / videos_published_at_nulls_last_idx）と一致させる。
 create or replace function public.search_videos(
   search_query text default null,
   search_tag text default null,
@@ -91,18 +106,19 @@ create or replace function public.search_videos(
   result_offset integer default 0
 )
 returns setof public.videos
-language sql
+language plpgsql
 stable
 as $$
-  select v.*
-  from public.videos v
-  where public.videos_match(v, search_query, search_tag)
-  order by
-    case when sort_by = 'view_count' then v.view_count end desc nulls last,
-    v.published_at desc nulls last,
-    v.video_id
-  limit least(result_limit, 100)
-  offset result_offset;
+begin
+  return query execute format(
+    'select v.* from public.videos v where %s order by %s limit $1 offset $2',
+    public.videos_where(search_query, search_tag),
+    case when sort_by = 'view_count'
+      then 'v.view_count desc, v.published_at desc nulls last, v.video_id'
+      else 'v.published_at desc nulls last, v.video_id'
+    end
+  ) using least(result_limit, 100), result_offset;
+end;
 $$;
 
 create or replace function public.count_videos(
@@ -110,10 +126,18 @@ create or replace function public.count_videos(
   search_tag text default null
 )
 returns integer
-language sql
+language plpgsql
 stable
 as $$
-  select count(*)::integer from public.videos v where public.videos_match(v, search_query, search_tag);
+declare
+  total integer;
+begin
+  execute 'select count(*)::integer from public.videos v where '
+    || public.videos_where(search_query, search_tag) into total;
+  return total;
+end;
 $$;
+
+drop function if exists public.videos_match(public.videos, text, text);
 
 notify pgrst, 'reload schema';
