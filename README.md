@@ -31,6 +31,11 @@ npm run dev
 
 書き込みは `service_role` のみ（RLS で anon は読み取り専用）です。
 
+## 検索の性能
+
+- 検索・件数の結果はサイト側で1時間キャッシュします（`src/lib/videos.ts`）。新しく取り込んだ動画は最大1時間ほど遅れて表示されます
+- `supabase/schema.sql` の検索関数を変えたら、SQL Editor で再実行してください（冪等）。インデックスの作り直し中は書き込みが一時的に止まります
+
 ## 動画の取り込み（5万件を想定）
 
 `/api/cron/fetch-videos`（`Authorization: Bearer $CRON_SECRET`）が `videos` テーブルを埋めます。サイト側は YouTube API を一切呼びません。

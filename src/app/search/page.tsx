@@ -6,8 +6,6 @@ import { ALL_TAGS } from "@/lib/tags";
 import { countVideos, searchVideos } from "@/lib/videos";
 import type { VideoSort } from "@/lib/types";
 
-export const dynamic = "force-dynamic";
-
 const PAGE_SIZE = 48;
 
 interface Props {
