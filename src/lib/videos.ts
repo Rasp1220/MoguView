@@ -1,4 +1,3 @@
-import { unstable_cache } from "next/cache";
 import { getReadClient } from "./supabase";
 import { searchSampleVideos, countSampleVideos } from "./sampleData";
 import type { Recipe } from "./recipe";
@@ -49,22 +48,6 @@ export async function searchVideos(params: SearchParams): Promise<Video[]> {
   const { query = "", tag = "", sort = "view_count", limit = 48, offset = 0 } = params;
   if (shouldUseSampleData()) return searchSampleVideos({ query, tag, sort, limit, offset });
 
-  return fetchVideos(query, tag, sort, limit, offset);
-}
-
-// 動画の追加は1日1回なので、結果は1時間使い回す。失敗（例外）はキャッシュされない。
-// 注意: `dynamic = "force-dynamic"` を指定したルートではキャッシュが読まれない。
-const CACHE_SECONDS = 3600;
-
-const fetchVideos = unstable_cache(queryVideos, ["search-videos"], { revalidate: CACHE_SECONDS });
-
-async function queryVideos(
-  query: string,
-  tag: string,
-  sort: VideoSort,
-  limit: number,
-  offset: number,
-): Promise<Video[]> {
   const supabase = getReadClient();
   if (!supabase) throw new Error("Supabaseの接続情報が設定されていません");
 
@@ -83,12 +66,6 @@ export async function countVideos(params: Pick<SearchParams, "query" | "tag">): 
   const { query = "", tag = "" } = params;
   if (shouldUseSampleData()) return countSampleVideos({ query, tag });
 
-  return fetchCount(query, tag);
-}
-
-const fetchCount = unstable_cache(queryCount, ["count-videos"], { revalidate: CACHE_SECONDS });
-
-async function queryCount(query: string, tag: string): Promise<number> {
   const supabase = getReadClient();
   if (!supabase) throw new Error("Supabaseの接続情報が設定されていません");
 
